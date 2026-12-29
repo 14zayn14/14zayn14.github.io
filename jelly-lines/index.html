@@ -103,6 +103,8 @@ nav .row:last-child{gap:1.35cqw}
 #itemGuide .tip{background:#fff1d8;border-radius:15px;color:#855439;padding:12px 14px;font-size:14px}
 #itemDialog .row{margin-top:18px}
 #itemDialog button[hidden]{display:none}
+#dyeNotice:not([hidden]){display:flex;align-items:center;justify-content:center;gap:8px;font-size:clamp(14px,3.8vw,17px);margin:12px auto 0;color:#844c37}
+#dyeSource{width:40px;height:40px}
 #palette:not([hidden]){display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:18px 0 8px}
 #palette button{padding:2px;min-width:0;flex-direction:column;background:#ffefd5;border-radius:18px;box-shadow:0 3px #efc895;font-size:14px;color:#76462f;padding-bottom:7px;gap:4px}
 #palette button:hover,#palette button:focus-visible{background:#ffdf99;transform:translateY(-2px)}
@@ -199,10 +201,11 @@ nav{grid-row:4;padding:.45cqw 0 0}
 <h2 id="itemTitle">道具说明</h2>
 <div id="itemGuide">
 <div><span data-badge="swap"></span><p><b>交换位置</b>点两颗不同颜色的果冻，让它们互换位置。中间有阻挡也能交换。</p></div>
-<div><span data-badge="dye"></span><p><b>染色器</b>点一颗果冻，再从色盘中选一个新颜色，它的表情也会一起变。</p></div>
+<div><span data-badge="dye"></span><p><b>染色器</b>点一颗果冻选定原色，再选新颜色。棋盘上所有同色果冻会一起换色、换表情。</p></div>
 <div><span data-badge="snap"></span><p><b>灭霸手套</b>点一颗果冻选定颜色，确认打响指后，棋盘上这种颜色的果冻会全部消失。</p></div>
 <p class="tip">每种道具每局限用一次。再点图标可取消，使用后撤销不返还次数。交换、染色连成五颗照常得分，手套清除不计分。只有清空棋盘才会补 3 颗。</p>
 </div>
+<div id="dyeNotice" hidden><canvas id="dyeSource" width="100" height="100" aria-hidden="true"></canvas><span id="dyeText"></span></div>
 <div id="palette" hidden></div>
 <div id="snapNotice" hidden><canvas width="144" height="144" aria-hidden="true" id="victim"></canvas><p id="snapText"></p></div>
 <div class="row"><button id="backItem" type="button">取消</button><button class="primary" type="button" id="doItem">知道了</button></div>
@@ -249,9 +252,11 @@ function spawn(b){
 function fresh(first=false){
  let b={cells:Array(81).fill(0),score:0,streak:0,seed:(Math.random()*4294967296>>>0)||1,next:[3,2,5]};
  if(first){
-  [1,5,11,15,18,21,26,31,34,37,38,40,41,53,55,60,67,70,74,77].forEach((v,i)=>b.cells[v]=[2,4,1,3,5,3,2,6,4,1,1,1,1,5,4,2,1,3,6,5][i]);
+  // Five rose jellies with a one-move opening, plus two of each other color.
+  const groups=[[37,38,40,41,67],[1,26],[15,70],[5,55],[18,53],[31,74]];
+  groups.forEach((indices,k)=>indices.forEach(i=>b.cells[i]=k+1));
  }else{
-  do{b.cells.fill(0);for(let i=0;i<6;i++){preview(b);spawn(b)}}while(lines(b.cells).length);
+  do{b.cells.fill(0);for(let i=0;i<5;i++){preview(b);spawn(b)}}while(lines(b.cells).length);
   preview(b);
  }
  return b;
@@ -586,7 +591,7 @@ for(const id of itemIds){
   const same=armed===id;clear();sound(7);
   if(same)return;
   armed=id;syncItems();
-  note({swap:'依次点两颗不同颜色的果冻',dye:'点一颗想要染色的果冻',snap:'点一颗果冻，选定清除颜色'}[id]);
+  note({swap:'依次点两颗不同颜色的果冻',dye:'点一颗果冻，选中全部同色果冻',snap:'点一颗果冻，选定清除颜色'}[id]);
  };
 }
 function syncItems(){
@@ -604,27 +609,35 @@ function syncItems(){
 function disarm(){
  armed='';target=-1;toolTap=null;tapped=-1;syncItems();
 }
+function colorGroup(k){
+ return b.cells.flatMap((c,i)=>c===k?[i]:[]);
+}
 function itemModal(kind){
  note('');sound(7);
- $('itemTitle').textContent={info:'道具说明',dye:'想变成哪一颗？',snap:'打个响指？'}[kind];
+ $('itemTitle').textContent={info:'道具说明',dye:'一起染成什么颜色？',snap:'打个响指？'}[kind];
  $('itemGuide').hidden=kind!=='info';
  $('palette').hidden=kind!=='dye';
+ $('dyeNotice').hidden=kind!=='dye';
  $('snapNotice').hidden=kind!=='snap';
  $('backItem').hidden=kind==='info';
  $('doItem').hidden=kind==='dye';
  $('doItem').textContent=kind==='info'?'知道了':'打响指';
  if(kind==='dye'){
+  const source=b.cells[target],count=colorGroup(source).length;
+  const ctx=$('dyeSource').getContext('2d');
+  ctx.clearRect(0,0,100,100);jelly(ctx,source,50,50,98,94);
+  $('dyeText').textContent='已选中全部 '+count+' 颗'+names[source]+'色果冻';
   $('palette').replaceChildren();
-  for(let k=1;k<=6;k++)if(b.cells[target]!==k){
+  for(let k=1;k<=6;k++)if(source!==k){
    const el=document.createElement('button'),p=layer(128);
    el.type='button';el.dataset.color=k;
-   el.setAttribute('aria-label','染成'+names[k]+'色');
+   el.setAttribute('aria-label','将全部 '+count+' 颗'+names[source]+'色果冻染成'+names[k]+'色');
    jelly(p,k,64,64,112,108);
    el.append(p.canvas,names[k]);el.onclick=()=>{itemDialog.close();useItem(k)};
    $('palette').append(el);
   }
  }else if(kind==='snap'){
-  const k=b.cells[target],n=b.cells.filter(c=>c===k).length;
+  const k=b.cells[target],n=colorGroup(k).length;
   const p=$('victim').getContext('2d');p.clearRect(0,0,144,144);jelly(p,k,72,72,130,126,0,5);
   $('snapText').textContent='清除全部 '+n+' 颗'+names[k]+'色果冻？';
  }
@@ -661,16 +674,18 @@ function useItem(value){
  remember();
  const isSnap=id==='snap';
  if(id==='swap')[b.cells[a],b.cells[value]]=[b.cells[value],was];
- if(id==='dye')b.cells[a]=value;
- const hits=isSnap?b.cells.flatMap((c,i)=>c===was?[i]:[]):lines(b.cells);
+ // Record the original group before changing any cells. Only these jellies animate.
+ const dyed=id==='dye'?colorGroup(was):[];
+ for(const i of dyed)b.cells[i]=value;
+ const hits=isSnap?colorGroup(was):lines(b.cells);
  const pieces=b.cells.slice(),n=hits.length;
  let points=0;
  if(!isSnap&&n){b.streak++;points=n*(n-4)*10*b.streak;b.score+=points}
  for(const i of hits)b.cells[i]=0;
  spent.push(id);
- const now=performance.now(),land=now+(id==='swap'?480:id==='dye'?375:80);
+ const now=performance.now(),land=now+(id==='swap'?480:id==='dye'?450:80);
  const pop=land+(isSnap?185:285);
- turn={item:id,a,was,z:id==='swap'?value:a,hits,pieces,points,born:[],start:now,land,pop,end:n?pop+(isSnap?680:600):land+220};
+ turn={item:id,a,was,z:id==='swap'?value:a,dyed,hits,pieces,points,born:[],start:now,land,pop,end:n?pop+(isSnap?680:600):land+220};
  best=max(best,b.score);clear();
  if(isSnap)playSnap();else sound(id==='dye'?value:11);
  ensurePlayable(b,isSnap?was:0);
@@ -692,7 +707,7 @@ function drawTargets(t){
  const fade=.5+.5*sin(t*.006);
  for(let i=0;i<81;i++){
   if(!b.cells[i])continue;
-  const chosen=target===i,matching=armed==='snap'&&b.cells[i]===b.cells[hover];
+  const chosen=target===i,matching=(armed==='snap'||armed==='dye')&&b.cells[i]===b.cells[hover];
   const bright=chosen||matching||i===hover;
   if(!bright)continue;
   const c=matching?colors[b.cells[i]]:hue;
@@ -732,12 +747,14 @@ function itemEffect(t){
    for(let j=1;j<5;j++)dot(g,x-dx/len*j*9,y-dy/len*j*9,7-j,7-j,colors[e.pieces[z]]+'99');
    jelly(g,e.pieces[z],x,y-10*wave,55+8*wave,53-5*wave,.25*wave*Math.sign(dx||dy),4);
   }
- }else{
-  const x=X(e.a),y=Y(e.a),k=e.pieces[e.a];
-  jelly(g,u<.5?e.was:k,x,y-10*wave,55*(1-.8*wave),53+11*wave,0,u<.5?3:4);
-  for(let i=0;i<10;i++){
-   const a=i*PI/5+u*2,r=15+25*wave;
-   spark(g,x+r*cos(a),y+r*sin(a),wave*(6+i%4),i%2?colors[k]:'#ffb321');
+ }else if(e.item==='dye'){
+  for(const pos of e.dyed){
+   const x=X(pos),y=Y(pos),k=e.pieces[pos];
+   jelly(g,u<.5?e.was:k,x,y-10*wave,55*(1-.8*wave),53+11*wave,0,u<.5?3:0);
+   for(let i=0;i<8;i++){
+    const a=i*PI/4+u*2+pos,r=15+21*wave;
+    spark(g,x+r*cos(a),y+r*sin(a),wave*(6+i%4),i%2?colors[k]:'#ffb321');
+   }
   }
  }
 }
@@ -758,7 +775,14 @@ function move(i){
 }
 function advance(t){
  const e=turn;if(!e)return;
- if(t>=e.land&&!e.landed){e.landed=true;if(e.item!=='snap'){springAt[e.z]=e.land;if(e.item==='swap')springAt[e.a]=e.land;if(t<e.end)sound(8)}}
+ if(t>=e.land&&!e.landed){
+  e.landed=true;
+  if(e.item!=='snap'){
+   const landed=e.item==='dye'?e.dyed:e.item==='swap'?[e.a,e.z]:[e.z];
+   for(const i of landed)springAt[i]=e.land;
+   if(t<e.end)sound(8);
+  }
+ }
  if(e.born.length&&t>=e.land+100&&!e.spawned){e.spawned=true;if(t<e.end)sound(12);if(!e.hits.length)sync()}
  if(e.hits.length&&t>=e.pop&&!e.popped){
   e.popped=true;bounceAt=e.pop;sync();
@@ -791,7 +815,7 @@ function piece(i,k,t){
  let age=(t-birth-i*137%295)/1000;
  if(age<0)return;if(age<.8)s=1-exp(-10*age)*cos(19*age);
  if(turn){
-  if(t<turn.land&&turn.item!=='snap'&&(i===turn.z||i===turn.a))return;
+  if(t<turn.land&&turn.item!=='snap'&&(turn.item==='dye'?turn.dyed.includes(i):i===turn.z||i===turn.a))return;
   const j=turn.born.indexOf(i);
   if(j>=0){
    let u=(t-turn.land-100-j*59)/1000;if(u<=0)return;
